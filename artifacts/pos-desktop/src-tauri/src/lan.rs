@@ -484,6 +484,7 @@ fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
         "get_offline_invoice" => crate::invoices::get_offline_invoice(i_req("id")?)
             .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
         "get_offline_invoice_by_uuid" => crate::invoices::get_by_uuid(s_req("localUuid")?)
+            .map_err(|e| e.to_string())
             .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
         "list_pending_invoices" => crate::invoices::list_pending_invoices()
             .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
