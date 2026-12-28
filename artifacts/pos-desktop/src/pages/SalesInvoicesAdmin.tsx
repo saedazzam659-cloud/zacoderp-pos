@@ -2103,7 +2103,7 @@ function CreateForm({ deps, initial, invoiceCount, onRefreshDeps, onCancel, onDo
       </section>
 
       {itemPickerOpen && (
-        <DocumentItemPicker items={deps.items} showBrandFilters showQuantities clickRowToSelect
+        <DocumentItemPicker items={deps.items} showBrandFilters showQuantities
           onCancel={() => setItemPickerOpen(false)} onAdd={appendCatalogItems} />
       )}
       {historyTarget && (

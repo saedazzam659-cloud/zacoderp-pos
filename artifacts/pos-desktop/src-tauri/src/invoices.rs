@@ -254,6 +254,31 @@ pub fn get(id: i64) -> Result<Option<FullInvoice>> {
     }
 }
 
+pub fn get_by_uuid(local_uuid: String) -> Result<Option<FullInvoice>> {
+    let conn = db::open()?;
+    let mut stmt = conn.prepare(
+        "SELECT id, local_uuid, invoice_no, payload_json, qr_base64, signed_xml, created_at, sync_status
+         FROM offline_invoices WHERE local_uuid = ?1 LIMIT 1",
+    )?;
+    let mut rows = stmt.query_map([local_uuid], |r| {
+        Ok(FullInvoice {
+            id: r.get(0)?,
+            local_uuid: r.get(1)?,
+            invoice_no: r.get(2)?,
+            payload_json: r.get(3)?,
+            qr_base64: r.get(4)?,
+            signed_xml: r.get(5)?,
+            created_at: r.get(6)?,
+            sync_status: r.get(7)?,
+        })
+    })?;
+    if let Some(row) = rows.next() {
+        Ok(Some(row?))
+    } else {
+        Ok(None)
+    }
+}
+
 // Full history (pending + synced + returns). Used by the Returns screen
 // to pick an original sale to refund against. Capped at `limit` rows so
 // long-running devices don't pay a 10k-row deserialization cost.
@@ -347,6 +372,11 @@ pub fn list_pending_invoices() -> Result<Vec<PendingInvoice>, String> {
 #[tauri::command]
 pub fn get_offline_invoice(id: i64) -> Result<Option<FullInvoice>, String> {
     get(id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_offline_invoice_by_uuid(local_uuid: String) -> Result<Option<FullInvoice>, String> {
+    get_by_uuid(local_uuid).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

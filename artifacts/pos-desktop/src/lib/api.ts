@@ -156,6 +156,34 @@ export type PosSession = {
   closedAt: string | null;
 };
 
+export type DesktopRestaurantInvoiceBody = {
+  clientRequestId?: string;
+  invoiceDate: string;
+  customerId?: number | null;
+  branchId?: number | null;
+  paymentType: "cash" | "bank" | "credit" | "mixed";
+  cashBoxId?: number | null;
+  bankAccountId?: number | null;
+  currencyCode?: string;
+  subtotal: number;
+  vatAmount: number;
+  discountAmount: number;
+  totalAmount: number;
+  priceIncludesVat?: boolean;
+  notes?: string | null;
+  lines: Array<{
+    itemId: number;
+    itemName: string;
+    warehouseId?: number | null;
+    qty: number;
+    unitPrice: number;
+    discount: number;
+    vatRate: number;
+    lineTotal: number;
+  }>;
+  posSessionId?: number | null;
+};
+
 // ─── Error type ──────────────────────────────────────────────────────
 export class ApiError extends Error {
   constructor(
@@ -275,6 +303,65 @@ export function createApi(opts: {
     // queued op on any 2xx response.
     deferredClosePosSession: (req: { posSessionId: number; closingCash?: number; notes?: string; closedAt?: string }) =>
       call<{ ok: true; alreadyClosed?: boolean; session: PosSession }>("POST", "/api/sync/close-pos-session", req),
+
+    // ── Restaurant POS (cloud-only; standalone uses SQLite/LAN) ──────
+    rPublicTableUrl: (token: string) => `${base}/pos/qr-order/${encodeURIComponent(token)}`,
+    rTables: () => call<any[]>("GET", "/api/pos-restaurant/tables"),
+    rCreateTableQrToken: (id: number) => call<any>("POST", `/api/pos-restaurant/tables/${id}/qr-token`, {}),
+    rRevokeTableQrToken: (id: number) => call<any>("DELETE", `/api/pos-restaurant/tables/${id}/qr-token`),
+    rCreateTable: (body: Record<string, unknown>) => call<any>("POST", "/api/pos-restaurant/tables", body),
+    rUpdateTable: (id: number, body: Record<string, unknown>) => call<any>("PUT", `/api/pos-restaurant/tables/${id}`, body),
+    rDeleteTable: (id: number) => call<{ ok: true }>("DELETE", `/api/pos-restaurant/tables/${id}`),
+    rCategories: () => call<any[]>("GET", "/api/pos-restaurant/menu/categories"),
+    rCreateCategory: (body: Record<string, unknown>) => call<any>("POST", "/api/pos-restaurant/menu/categories", body),
+    rUpdateCategory: (id: number, body: Record<string, unknown>) => call<any>("PUT", `/api/pos-restaurant/menu/categories/${id}`, body),
+    rDeleteCategory: (id: number) => call<{ ok: true }>("DELETE", `/api/pos-restaurant/menu/categories/${id}`),
+    rMenuItems: () => call<any[]>("GET", "/api/pos-restaurant/menu/items"),
+    rCreateMenuItem: (body: Record<string, unknown>) => call<any>("POST", "/api/pos-restaurant/menu/items", body),
+    rUpdateMenuItem: (id: number, body: Record<string, unknown>) => call<any>("PUT", `/api/pos-restaurant/menu/items/${id}`, body),
+    rDeleteMenuItem: (id: number) => call<{ ok: true }>("DELETE", `/api/pos-restaurant/menu/items/${id}`),
+    rKitchenStations: () => call<any[]>("GET", "/api/pos-restaurant/menu/kitchen-stations"),
+    rCreateKitchenStation: (body: { nameAr: string; nameEn?: string }) =>
+      call<any>("POST", "/api/pos-restaurant/menu/kitchen-stations", body),
+    rUpdateKitchenStation: (id: number, body: Record<string, unknown>) =>
+      call<any>("PUT", `/api/pos-restaurant/menu/kitchen-stations/${id}`, body),
+    rOrders: () => call<any[]>("GET", "/api/pos-restaurant/orders"),
+    rOrder: (id: number) => call<any>("GET", `/api/pos-restaurant/orders/${id}`),
+    rCreateOrder: (body: Record<string, unknown>) => call<any>("POST", "/api/pos-restaurant/orders", body),
+    rAddItem: (id: number, body: Record<string, unknown>) => call<any>("POST", `/api/pos-restaurant/orders/${id}/items`, body),
+    rUpdateItem: (orderId: number, itemId: number, body: Record<string, unknown>) =>
+      call<any>("PUT", `/api/pos-restaurant/orders/${orderId}/items/${itemId}`, body),
+    rRemoveItem: (orderId: number, itemId: number) =>
+      call<any>("DELETE", `/api/pos-restaurant/orders/${orderId}/items/${itemId}`),
+    rSendOrder: (id: number) => call<any>("POST", `/api/pos-restaurant/orders/${id}/send`, {}),
+    rTableOperation: (id: number, body: Record<string, unknown>) =>
+      call<any>("POST", `/api/pos-restaurant/orders/${id}/table-operation`, body),
+    rCancelOrder: (id: number) => call<any>("POST", `/api/pos-restaurant/orders/${id}/cancel`, {}),
+    rKitchen: (station?: string) => call<any[]>("GET", `/api/pos-restaurant/kitchen/tickets${station ? `?station=${encodeURIComponent(station)}` : ""}`),
+    rKitchenSetStatus: (lineId: number, status: "preparing" | "ready" | "served") =>
+      call<any>("PUT", `/api/pos-restaurant/kitchen/items/${lineId}/status`, { status }),
+    rReservations: (branchId?: number) =>
+      call<any[]>("GET", `/api/pos-restaurant/reservations${branchId ? `?branchId=${branchId}` : ""}`),
+    rQrRequests: () => call<any[]>("GET", "/api/pos-restaurant/orders/qr-requests"),
+    rAcceptQrRequest: (id: number) => call<any>("POST", `/api/pos-restaurant/orders/qr-requests/${id}/accept`, {}),
+    rRejectQrRequest: (id: number, reason: string) =>
+      call<any>("POST", `/api/pos-restaurant/orders/qr-requests/${id}/reject`, { reason }),
+    rDeliveryIntegrations: () => call<any[]>("GET", "/api/pos-restaurant/delivery-integrations"),
+    rDeliveryOrders: (id: number) => call<any[]>("GET", `/api/pos-restaurant/delivery-integrations/${id}/orders`),
+    rAcceptDeliveryOrder: (integrationId: number, externalOrderId: number) =>
+      call<any>("POST", `/api/pos-restaurant/delivery-integrations/${integrationId}/orders/${externalOrderId}/accept`, {}),
+    rCreateReservation: (body: Record<string, unknown>) =>
+      call<any>("POST", "/api/pos-restaurant/reservations", body),
+    rUpdateReservationStatus: (id: number, status: "seated" | "cancelled" | "no_show") =>
+      call<any>("PATCH", `/api/pos-restaurant/reservations/${id}/status`, { status }),
+    rCreateSalesInvoice: (body: DesktopRestaurantInvoiceBody) =>
+      call<any>("POST", "/api/sales/sales-invoices", body),
+    rPostSalesInvoice: (id: number) =>
+      call<any>("PATCH", `/api/sales/sales-invoices/${id}/post`),
+    rBillOrder: (id: number, body: { salesInvoiceId?: number; customerId?: number | null }) =>
+      call<any>("POST", `/api/pos-restaurant/orders/${id}/bill`, body),
+    rPosSettings: (companyId: number) => call<any>("GET", `/api/companies/${companyId}/pos-settings`),
+    rWarehouses: () => call<any[]>("GET", "/api/inventory/warehouses"),
   };
 }
 

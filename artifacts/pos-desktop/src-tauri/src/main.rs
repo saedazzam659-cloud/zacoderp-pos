@@ -19,6 +19,7 @@ mod lan;
 mod license;
 mod peripherals;
 mod permissions;
+mod restaurant;
 mod salespersons;
 mod scale;
 mod standalone;
@@ -491,6 +492,7 @@ fn main() {
             invoices::list_all_invoices,
             invoices::daily_report_invoices,
             invoices::get_offline_invoice,
+            invoices::get_offline_invoice_by_uuid,
             invoices::count_pending_invoices,
             invoices::delete_offline_invoice,
             sync::sync_push_now,
@@ -639,6 +641,7 @@ fn main() {
             permissions::permissions_clear,
             permissions::permissions_clear_all,
             permissions::permissions_replace_for_user,
+            restaurant::restaurant_local_command,
             // Inventory & warehouses (Task #208).
             inventory::warehouses_list,
             inventory::warehouses_create,

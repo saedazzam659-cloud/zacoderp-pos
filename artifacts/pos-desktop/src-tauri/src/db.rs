@@ -154,6 +154,19 @@ pub fn initialize() -> Result<()> {
             key   TEXT PRIMARY KEY,
             value TEXT NOT NULL
         );
+        -- Restaurant data is an additive, standalone/LAN-only store. It holds
+        -- snapshots for table service; invoice, inventory and accounting data
+        -- continue to use their existing tables and commands.
+        CREATE TABLE IF NOT EXISTS restaurant_records (
+            kind          TEXT NOT NULL,
+            id            INTEGER NOT NULL,
+            branch_id     INTEGER,
+            payload_json  TEXT NOT NULL,
+            updated_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY(kind, id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_restaurant_records_kind_branch
+            ON restaurant_records(kind, branch_id, id);
         CREATE TABLE IF NOT EXISTS local_license (
             id          INTEGER PRIMARY KEY CHECK (id = 1),
             file_json   TEXT NOT NULL,

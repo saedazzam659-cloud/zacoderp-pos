@@ -27,6 +27,7 @@ import PendingInvoices from "./PendingInvoices";
 import ParkedCarts from "./ParkedCarts";
 import ReturnsScreen from "./ReturnsScreen";
 import DailyReportPage from "./DailyReport";
+import RestaurantDesktop from "./RestaurantDesktop";
 import CustomersAdmin from "./CustomersAdmin";
 import ItemsAdmin from "./ItemsAdmin";
 import ItemGroupsAdmin from "./ItemGroupsAdmin";
@@ -677,6 +678,7 @@ export default function PosShell({
   const isAdmin = standaloneSession?.role === "admin";
   const standaloneNav: Array<{ id: View; icon: string; label: string; badge?: number; perm?: ScreenKey; adminOnly?: boolean }> = [
     { id: "sales",            icon: "🛒", label: "بيع", perm: "sales" },
+    { id: "restaurant",       icon: "🍽️", label: "نقاط بيع المطاعم", perm: "restaurant" },
     { id: "returns",          icon: "↩️", label: "مرتجع", perm: "returns" },
     { id: "pos_invoices",     icon: "🧾", label: "فواتير نقطة البيع", perm: "pos_invoices" },
     { id: "parked",           icon: "📌", label: "السلال المعلّقة", badge: parkedCount > 0 ? parkedCount : undefined, perm: "parked" },
@@ -791,6 +793,7 @@ export default function PosShell({
         .map(({ id, icon, label, badge }) => ({ id, icon, label, badge }))
     : [
     { id: "sales",     icon: "🛒", label: "بيع" },
+    { id: "restaurant", icon: "🍽️", label: "نقاط بيع المطاعم" },
     { id: "returns",   icon: "↩️", label: "مرتجع" },
     { id: "parked",    icon: "📌", label: "السلال المعلّقة", badge: parkedCount > 0 ? parkedCount : undefined },
     { id: "pending",   icon: "📋", label: "الفواتير غير المرفوعة", badge: pendingCount > 0 ? pendingCount : undefined },
@@ -865,6 +868,21 @@ export default function PosShell({
           {v === "daily" && (
             <div style={S.pagePad}>
               <DailyReportPage companyName={effectiveCompanyName} cashierName={effectiveCashierName} />
+            </div>
+          )}
+          {v === "restaurant" && (
+            <div style={S.pagePad}>
+              <RestaurantDesktop
+                api={api}
+                standalone={standalone}
+                branchId={standalone ? 1 : cashierContext?.branchId}
+                companyId={cashierContext?.companyId}
+                companyName={effectiveCompanyName ?? standaloneLicense?.customerName ?? ""}
+                posSessionId={posSessionId}
+                isAdmin={standaloneSession?.role === "admin"}
+                isActive={v === view}
+                vatNumber={standaloneLicense?.companyTaxNumber}
+              />
             </div>
           )}
           {v === "customers" && <div style={S.pagePad}><CustomersAdmin /></div>}
@@ -1453,6 +1471,7 @@ export default function PosShell({
 function labelFor(v: View): string {
   return {
     sales: "نقطة البيع",
+    restaurant: "نقاط بيع المطاعم",
     taxes: "الضرائب",
     returns: "مرتجع المبيعات",
     parked: "السلال المعلّقة",

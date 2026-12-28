@@ -24,7 +24,7 @@
 // ─────────────────────────────────────────────────────────────────────────
 
 export type WindowsView =
-  | "sales" | "returns" | "pending" | "parked" | "daily"
+  | "sales" | "returns" | "pending" | "parked" | "daily" | "restaurant"
   | "customers" | "items" | "item_groups" | "brands" | "uom" | "dashboard" | "updates" | "users"
   | "expiry" | "scale" | "stock_import" | "item_import" | "bulk_price_update" | "low_stock" | "network"
   | "suppliers" | "supplier_groups" | "supplier_settlement"
@@ -90,6 +90,7 @@ type ViewMeta = { module: WindowsLicenseModuleKey; profile: AppProfile };
 export const VIEW_MODULE: Record<WindowsView, ViewMeta> = {
   // ── POS core (minimal profile) ──────────────────────────────────────
   sales:   { module: "pos", profile: "pos" },
+  restaurant: { module: "pos", profile: "pos" },
   returns: { module: "pos", profile: "pos" },
   pending: { module: "pos", profile: "pos" },
   parked:  { module: "pos", profile: "pos" },

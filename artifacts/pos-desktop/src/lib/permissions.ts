@@ -38,7 +38,7 @@ function writePreviewPermissions(permissions: UserPermission[]): void {
 }
 
 export type ScreenKey =
-  | "sales" | "returns" | "parked" | "daily"
+  | "sales" | "returns" | "parked" | "daily" | "restaurant"
   | "customers" | "items" | "item_groups" | "brands" | "uom" | "scale" | "expiry"
   | "stock_import" | "item_import" | "bulk_price_update" | "low_stock"
   | "suppliers" | "supplier_groups" | "supplier_settlement" | "supplier_payment"
@@ -70,6 +70,7 @@ export const SCREEN_KEYS: { key: ScreenKey; label: string; icon: string; group: 
   { key: "pos_invoices", label: "فواتير نقطة البيع", icon: "🧾", group: "العمليات" },
   { key: "parked", label: "السلال المعلّقة", icon: "📌", group: "العمليات" },
   { key: "daily", label: "تقرير اليومية", icon: "📊", group: "العمليات" },
+  { key: "restaurant", label: "نقاط بيع المطاعم", icon: "🍽️", group: "العمليات" },
 
   { key: "customers", label: "العملاء", icon: "👥", group: "الملفات" },
   { key: "items", label: "الأصناف", icon: "📦", group: "الملفات" },

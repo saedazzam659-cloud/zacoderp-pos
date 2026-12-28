@@ -67,7 +67,8 @@ fn round3(n: f64) -> f64 {
     (n * 1000.0).round() / 1000.0
 }
 
-fn bump_version(conn: &rusqlite::Connection) -> Result<()> {
+pub(crate) fn bump_version(conn: &rusqlite::Connection) -> Result<()> {
+    ensure_schema(conn)?;
     conn.execute(
         "UPDATE lan_change_version SET version = version + 1 WHERE id = 1",
         [],
@@ -352,6 +353,10 @@ fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
     let b_opt = |k: &str| -> Option<bool> { args.get(k).and_then(|v| v.as_bool()) };
 
     match cmd {
+        "restaurant_local_command" => crate::restaurant::restaurant_local_command(
+            s_req("action")?,
+            s_req("payloadJson")?,
+        ),
         // ── Items ──
         "list_items" => crate::items::list_items(s_opt("search"))
             .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
@@ -477,6 +482,8 @@ fn dispatch(cmd: &str, args: &Value) -> Result<Value, String> {
         )
         .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
         "get_offline_invoice" => crate::invoices::get_offline_invoice(i_req("id")?)
+            .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
+        "get_offline_invoice_by_uuid" => crate::invoices::get_by_uuid(s_req("localUuid")?)
             .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
         "list_pending_invoices" => crate::invoices::list_pending_invoices()
             .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),

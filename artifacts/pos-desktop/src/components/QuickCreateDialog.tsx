@@ -319,7 +319,7 @@ export default function QuickCreateDialog({ kind, documentLabel, initialVatRate,
       style={{ position: "fixed", inset: 0, zIndex: 10000, display: "grid", placeItems: "center", padding: 12, background: "#0f172a75", backdropFilter: "blur(3px)" }}>
       <section ref={dialogRef} className={historyEnabled ? "quick-create-invoice-dialog" : undefined} data-quick-create-dialog={historyEnabled ? "1" : undefined} role="dialog" aria-modal="true" aria-labelledby="quick-create-title"
         dir={language === "en" ? "ltr" : "rtl"}
-        style={{ width: isCustomer ? "min(100%, 560px)" : "min(1180px, calc(100vw - 24px))", height: historyEnabled ? "min(94dvh, 900px)" : undefined, maxHeight: "min(94dvh, 900px)", display: "flex", flexDirection: "column", borderRadius: 18, overflow: "hidden", background: "#fff", boxShadow: "0 24px 80px #02061755", border: "1px solid #ffffffaa" }}>
+         style={{ width: isCustomer ? "min(100%, 560px)" : "min(1180px, calc(100vw - 24px))", height: historyEnabled ? "min(94dvh, 900px)" : undefined, maxHeight: "min(94dvh, 900px)", display: "flex", flexDirection: "column", borderRadius: 18, overflow: "hidden", background: "#fff", boxShadow: "0 24px 80px #02061755", border: "1px solid #ffffffaa" }}>
         {historyEnabled && <style>{`
           @media(max-width:900px){.quick-create-primary-grid,.quick-create-detail-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
           @media(max-width:560px){.quick-create-primary-grid,.quick-create-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}

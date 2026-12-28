@@ -150,8 +150,8 @@ const FIELD_KEYWORDS: Record<ImportField, string[]> = {
   cost: ["تكلفة", "التكلفة", "سعر الشراء", "الشراء", "cost", "purchase", "buy"],
   vatRate: ["ضريبة", "الضريبة", "القيمة المضافة", "vat", "tax"],
   partNumber: ["رقم القطعة", "القطعة", "موديل", "الموديل", "part", "part no", "partnumber", "model"],
+  uom: ["وحدة القياس", "الوحدة", "وحدة", "unit of measure", "uom", "unit"],
   nameEn: ["english", "الانجليزي", "الإنجليزي", "بالانجليزية", "name en", "english name", "en"],
-  uom: ["وحدة القياس", "الوحدة الأساسية", "الوحدة", "unit of measure", "base unit", "uom"],
   variantGroupName: ["مجموعة المقاسات", "مجموعة المقاس", "variant group"],
   variantLabel: ["المقاس / النسخة", "مقاس الصنف", "variant size", "variant label"],
   brandLinksJson: ["العلامات التجارية json", "brand links json"],
@@ -474,7 +474,9 @@ export async function applyPlan(plans: RowPlan[], opts: ApplyOpts = {}): Promise
         if (p.row.hasUom) patch.uomId = p.row.uomName ? resolveImportUomId(p.row.uomName) : null;
         restoredExtendedData = true;
       }
-      if (p.kind === "price_update" && p.newPrice != null) patch.salePrice = p.newPrice;
+      if (p.kind === "price_update" && p.newPrice != null) {
+        patch.salePrice = p.newPrice;
+      }
       if (p.row.hasVariantGroupName || p.row.hasVariantLabel) {
         const metadata: NonNullable<LocalItem["metadata"]> = { ...(current?.metadata ?? {}) };
         if (p.row.hasVariantGroupName) metadata.variantGroupName = p.row.variantGroupName ?? "";
@@ -491,6 +493,7 @@ export async function applyPlan(plans: RowPlan[], opts: ApplyOpts = {}): Promise
           await updateItem(itemId, patch);
           if (p.kind === "price_update" && p.newPrice != null) res.priceUpdated++;
         } catch {
+          // Keep the import flow going; a failed item remains visible in the final skipped count.
           res.skipped++;
           continue;
         }

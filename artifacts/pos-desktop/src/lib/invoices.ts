@@ -162,6 +162,37 @@ export async function getOfflineInvoice(id: number): Promise<FullInvoice | null>
   };
 }
 
+export async function getOfflineInvoiceByUuid(localUuid: string): Promise<FullInvoice | null> {
+  if (!shouldUseBridge()) {
+    try {
+      const raw = localStorage.getItem("pos_desktop_invoices_v1");
+      const row = (raw ? JSON.parse(raw) : []).find((invoice: any) => invoice.localUuid === localUuid);
+      return row ? {
+        id: row.id,
+        localUuid: row.localUuid,
+        invoiceNo: row.invoiceNo,
+        payloadJson: row.payloadJson,
+        qrBase64: row.qrBase64 ?? null,
+        signedXml: row.signedXml ?? null,
+        createdAt: row.createdAt,
+        syncStatus: row.syncStatus,
+      } : null;
+    } catch { return null; }
+  }
+  const r = await invoke<RustFull | null>("get_offline_invoice_by_uuid", { localUuid });
+  if (!r) return null;
+  return {
+    id: r.id,
+    localUuid: r.local_uuid,
+    invoiceNo: r.invoice_no,
+    payloadJson: r.payload_json,
+    qrBase64: r.qr_base64,
+    signedXml: r.signed_xml,
+    createdAt: r.created_at,
+    syncStatus: r.sync_status,
+  };
+}
+
 // Permanently delete a saved offline invoice (local row). POS invoices are
 // ZATCA-signed; deleting one only removes the LOCAL record — it does not
 // un-submit anything already accepted by ZATCA. Callers must confirm first.
