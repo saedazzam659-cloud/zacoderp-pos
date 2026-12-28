@@ -25,7 +25,7 @@
 
 export type WindowsView =
   | "sales" | "returns" | "pending" | "parked" | "daily" | "restaurant"
-  | "customers" | "items" | "item_groups" | "brands" | "uom" | "dashboard" | "updates" | "users"
+  | "customers" | "items" | "item_groups" | "pos_display_groups" | "brands" | "uom" | "dashboard" | "updates" | "users"
   | "expiry" | "scale" | "stock_import" | "item_import" | "bulk_price_update" | "low_stock" | "network"
   | "suppliers" | "supplier_groups" | "supplier_settlement"
   | "purchases" | "purchase_orders" | "goods_receipts" | "purchase_returns" | "letters_of_credit"
@@ -60,7 +60,7 @@ export type WindowsModuleKey =
   | "control";     // branches, users, permissions, number series, settings, system
 
 /** Standalone-only entitlements are intentionally separate from cloud modules. */
-export type WindowsLicenseModuleKey = WindowsModuleKey | "zatca";
+export type WindowsLicenseModuleKey = WindowsModuleKey | "zatca" | "restaurant";
 
 export const WINDOWS_LICENSE_MODULES: WindowsLicenseModuleKey[] = [
   ...([
@@ -68,6 +68,7 @@ export const WINDOWS_LICENSE_MODULES: WindowsLicenseModuleKey[] = [
     "sales_docs", "cash_banks", "accounting", "control",
   ] as WindowsModuleKey[]),
   "zatca",
+  "restaurant",
 ];
 
 export type AppProfile = "pos" | "erp";
@@ -99,6 +100,7 @@ export const VIEW_MODULE: Record<WindowsView, ViewMeta> = {
   customers:    { module: "customers", profile: "pos" },
   items:        { module: "inventory", profile: "pos" },
   item_groups:  { module: "inventory", profile: "pos" },
+  pos_display_groups: { module: "inventory", profile: "pos" },
   brands:       { module: "inventory", profile: "pos" },
   uom:          { module: "inventory", profile: "pos" },
   low_stock:    { module: "inventory", profile: "pos" },

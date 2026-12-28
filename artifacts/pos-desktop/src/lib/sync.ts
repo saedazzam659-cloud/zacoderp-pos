@@ -14,9 +14,11 @@ import { LS_KEYS, lsWrite, IS_TAURI } from "./localStore";
 import { createApi } from "./api";
 import { upsertItemsFromCloud } from "./items";
 import { upsertCustomersFromCloud } from "./customers";
-import { isClient } from "./bridge";
+import { bridgeInvoke, isClient } from "./bridge";
 import { saveWindowsModuleFlags } from "./windowsModules";
 import { saveRenewalMessage } from "./expiryMessage";
+import { saveCloudPosDisplayGroups } from "./posDisplayGroups";
+import { emitData } from "./dataBus";
 
 export type PushSummary = {
   attempted: number;
@@ -59,6 +61,20 @@ export async function pullAndPersist(
   if (typeof settings?.renewalMessage === "string") {
     saveRenewalMessage(settings.renewalMessage);
   }
+  if (settings?.posGroups && settings.posSubgroups) {
+    saveCloudPosDisplayGroups(settings.posGroups, settings.posSubgroups, settings.companyId);
+    if (IS_TAURI && settings.companyId != null) {
+      await bridgeInvoke("restaurant_local_command", {
+        action: "cachePosGroups",
+        payloadJson: JSON.stringify({
+          companyId: settings.companyId,
+          groups: settings.posGroups,
+          subgroups: settings.posSubgroups,
+        }),
+      });
+    }
+  }
+  emitData("items");
   lsWrite(LS_KEYS.lastPullAt, new Date().toISOString());
   return { customers, items, serverTime: r.serverTime ?? null };
 }

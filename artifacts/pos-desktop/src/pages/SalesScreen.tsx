@@ -5,16 +5,31 @@
 // cartPane is a flex column with `lines` as the only scrolling region;
 // `totals` + `payRow` are pinned at the bottom (flex-shrink:0).
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { printReceipt, openCashDrawer, type ReceiptLine } from "../lib/peripherals";
 import { generateZatcaQr } from "../lib/zatca";
 import { listItems, findItemUnitByBarcode, seedDemoItems, daysUntilExpiry, findItemByPlu, type LocalItem, type ItemUnit } from "../lib/items";
 import { parseEmbeddedWeightBarcode, readWeightOnce, getScaleConfig } from "../lib/scale";
 import { getVertical, verifyAdminCredentials, type Vertical } from "../lib/standalone";
-import { isClient, getChangeVersion } from "../lib/bridge";
+import { bridgeInvoke, isClient, getChangeVersion } from "../lib/bridge";
+import { createRestaurantRepository } from "../lib/restaurant";
+import { loadCloudPosDisplayGroups, type PosDisplayGroup, type PosDisplaySubgroup } from "../lib/posDisplayGroups";
+import { useDataRefresh } from "../lib/dataBus";
 
 const LS_OVERRIDE_LOG = "pos_desktop_pharmacy_overrides_v1";
 type OverrideLog = { ts: string; itemId: number; itemName: string; expiryDate: string | null; daysPastExpiry: number; supervisor: string; cashier: string | null };
+function posGroupChip(selected: boolean, secondary = false): CSSProperties {
+  return {
+    border: `1px solid ${selected ? "#0f766e" : "#cbd5e1"}`,
+    background: selected ? "#0f766e" : "#fff",
+    color: selected ? "#fff" : "#334155",
+    borderRadius: 999,
+    padding: secondary ? "5px 9px" : "7px 12px",
+    fontSize: secondary ? 12 : 13,
+    fontWeight: selected ? 700 : 500,
+    cursor: "pointer",
+  };
+}
 function appendOverrideLog(entry: OverrideLog) {
   try {
     const raw = localStorage.getItem(LS_OVERRIDE_LOG);
@@ -77,12 +92,13 @@ function newLineId(): string {
 
 type Props = {
   companyName?: string; vatNumber?: string; posSessionId?: number; cashierName?: string;
+  standalone?: boolean; companyId?: number;
   /** "استخدام": id of a saved POS invoice to duplicate into a NEW cart. */
   reuseInvoiceId?: number | null;
   onReuseConsumed?: () => void;
 };
 
-export default function SalesScreen({ companyName = "ZACOD POS", vatNumber = "300000000000003", posSessionId = 0, cashierName, reuseInvoiceId = null, onReuseConsumed }: Props) {
+export default function SalesScreen({ companyName = "ZACOD POS", vatNumber = "300000000000003", posSessionId = 0, cashierName, standalone = false, companyId, reuseInvoiceId = null, onReuseConsumed }: Props) {
   const language = useUiLanguage();
   const text = (ar: string, en: string) => uiText(ar, en, language);
   const sym = useCurrencySymbol();
@@ -98,6 +114,10 @@ export default function SalesScreen({ companyName = "ZACOD POS", vatNumber = "30
   // null = not yet checked, true = host reachable, false = host unreachable.
   const [hostOnline, setHostOnline] = useState<boolean | null>(null);
   const [items, setItems] = useState<LocalItem[]>([]);
+  const [posGroups, setPosGroups] = useState<PosDisplayGroup[]>([]);
+  const [posSubgroups, setPosSubgroups] = useState<PosDisplaySubgroup[]>([]);
+  const [selectedPosGroupId, setSelectedPosGroupId] = useState<number | null>(null);
+  const [selectedPosSubgroupId, setSelectedPosSubgroupId] = useState<number | null>(null);
   const [loadingItems, setLoadingItems] = useState(true);
   const [paying, setPaying] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -115,6 +135,72 @@ export default function SalesScreen({ companyName = "ZACOD POS", vatNumber = "30
   const [vertical, setVertical] = useState<Vertical>("general");
   useEffect(() => { void getVertical().then((v) => v && setVertical(v)); }, []);
   const isPharmacy = vertical === "pharmacy";
+
+  const refreshPosGroups = useCallback(async () => {
+    if (!standalone) {
+      if (isClient()) {
+        if (companyId == null) {
+          setPosGroups([]);
+          setPosSubgroups([]);
+          return;
+        }
+        const [groups, subgroups] = await Promise.all([
+          bridgeInvoke<PosDisplayGroup[]>("restaurant_local_command", {
+            action: "list",
+            payloadJson: JSON.stringify({ kind: "cloudPosGroup" }),
+          }),
+          bridgeInvoke<PosDisplaySubgroup[]>("restaurant_local_command", {
+            action: "list",
+            payloadJson: JSON.stringify({ kind: "cloudPosSubgroup" }),
+          }),
+        ]);
+        setPosGroups(groups.filter((group) => group.companyId === companyId));
+        setPosSubgroups(subgroups.filter((subgroup) => subgroup.companyId === companyId));
+        return;
+      }
+      const cached = loadCloudPosDisplayGroups(companyId);
+      setPosGroups(cached.groups);
+      setPosSubgroups(cached.subgroups);
+      return;
+    }
+    const repo = createRestaurantRepository(null, true);
+    const [groups, subgroups] = await Promise.all([
+      repo.listPosDisplayGroups(),
+      repo.listPosDisplaySubgroups(),
+    ]);
+    setPosGroups(groups);
+    setPosSubgroups(subgroups);
+  }, [standalone, companyId]);
+
+  useEffect(() => { void refreshPosGroups().catch(() => {
+    setMsg({ kind: "err", text: "تعذر تحميل مجموعات عرض نقاط البيع." });
+  }); }, [refreshPosGroups, lanTick]);
+  useDataRefresh(["items"], () => setLanTick((current) => current + 1));
+
+  const activePosGroups = posGroups.filter((group) => group.isActive !== false);
+  const activePosSubgroups = posSubgroups.filter((subgroup) =>
+    subgroup.isActive !== false && (selectedPosGroupId == null || subgroup.parentPosGroupId === selectedPosGroupId),
+  ).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || a.id - b.id);
+  const displayedItems = useMemo(() => items.filter((item) => {
+    const itemGroupId = item.posGroupId ?? item.metadata?.posGroupId ?? null;
+    const itemSubgroupId = item.posSubgroupId ?? item.metadata?.posSubgroupId ?? null;
+    const selectedGroup = posGroups.find((group) => group.id === selectedPosGroupId);
+    const selectedSubgroup = posSubgroups.find((subgroup) => subgroup.id === selectedPosSubgroupId);
+    const matchesGroup = selectedPosGroupId == null
+      || itemGroupId === selectedPosGroupId
+      || (itemGroupId == null && selectedGroup != null && item.metadata?.posGroupName === selectedGroup.nameAr);
+    const matchesSubgroup = selectedPosSubgroupId == null
+      || itemSubgroupId === selectedPosSubgroupId
+      || (itemSubgroupId == null && selectedSubgroup != null && item.metadata?.posSubgroupName === selectedSubgroup.nameAr);
+    return matchesGroup && matchesSubgroup;
+  }), [items, posGroups, posSubgroups, selectedPosGroupId, selectedPosSubgroupId]);
+
+  useEffect(() => {
+    if (selectedPosGroupId != null && !activePosGroups.some((group) => group.id === selectedPosGroupId)) {
+      setSelectedPosGroupId(null);
+      setSelectedPosSubgroupId(null);
+    }
+  }, [activePosGroups, selectedPosGroupId]);
 
   useEffect(() => { void seedDemoItems().catch(() => {}); }, []);
 
@@ -745,7 +831,7 @@ export default function SalesScreen({ companyName = "ZACOD POS", vatNumber = "30
             style={S.search}
             data-allow-scan="true"
           />
-          <div style={S.countChip}>{items.length} {text("صنف", "items")}</div>
+          <div data-testid="status-pos-display-item-count" style={S.countChip}>{displayedItems.length} {text("صنف", "items")}</div>
           {isClient() && (
             <div
               style={
@@ -773,6 +859,46 @@ export default function SalesScreen({ companyName = "ZACOD POS", vatNumber = "30
           )}
         </div>
 
+        {activePosGroups.length > 0 && (
+          <div style={{ display: "grid", gap: 6, padding: "0 4px 8px", flexShrink: 0 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              <button
+                data-testid="button-pos-display-group-all"
+                onClick={() => { setSelectedPosGroupId(null); setSelectedPosSubgroupId(null); }}
+                style={posGroupChip(selectedPosGroupId == null)}
+              >{text("الكل", "All")}</button>
+              {activePosGroups.map((group) => (
+                <button
+                  data-testid={`button-pos-display-group-${group.id}`}
+                  key={group.id}
+                  onClick={() => {
+                    setSelectedPosGroupId(group.id);
+                    setSelectedPosSubgroupId(null);
+                  }}
+                  style={posGroupChip(selectedPosGroupId === group.id)}
+                >{language === "en" ? (group.nameEn || group.nameAr) : group.nameAr}</button>
+              ))}
+            </div>
+            {selectedPosGroupId != null && activePosSubgroups.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, paddingInlineStart: 10 }}>
+                <button
+                  data-testid="button-pos-display-subgroup-all"
+                  onClick={() => setSelectedPosSubgroupId(null)}
+                  style={posGroupChip(selectedPosSubgroupId == null, true)}
+                >{text("كل الفئات الفرعية", "All subgroups")}</button>
+                {activePosSubgroups.map((subgroup) => (
+                  <button
+                    data-testid={`button-pos-display-subgroup-${subgroup.id}`}
+                    key={subgroup.id}
+                    onClick={() => setSelectedPosSubgroupId(subgroup.id)}
+                    style={posGroupChip(selectedPosSubgroupId === subgroup.id, true)}
+                  >{language === "en" ? (subgroup.nameEn || subgroup.nameAr) : subgroup.nameAr}</button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* The ONLY scroll region in the items pane */}
         <div className="grid-scroll" style={S.gridScroll}>
           <div style={S.grid}>
@@ -783,8 +909,10 @@ export default function SalesScreen({ companyName = "ZACOD POS", vatNumber = "30
                 <div style={{ fontSize: 16, marginBottom: 6 }}>{text("لا توجد أصناف", "No items found")}</div>
                 <div style={{ fontSize: 13 }}>{text('اسحب من السحابة (لوحة التحكم → Pull) أو أضف صنف يدوياً من شاشة "أصناف"', 'Pull items from the cloud (Dashboard → Pull) or add an item from the Items screen.')}</div>
               </div>
+            ) : displayedItems.length === 0 ? (
+              <div data-testid="status-pos-display-group-empty" style={S.empty}>{text("لا توجد أصناف في مجموعة العرض المحددة.", "No items in this display group.")}</div>
             ) : (
-              items.map((item) => {
+              displayedItems.map((item) => {
                 const d = isPharmacy ? daysUntilExpiry(item) : null;
                 // Per spec: < 30 days = RED, 30..< 90 days = YELLOW. Expired
                 // items fall into the < 30 bucket (red) and are additionally

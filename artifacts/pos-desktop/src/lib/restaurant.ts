@@ -1,9 +1,10 @@
 import type { ApiClient } from "./api";
-import { bridgeInvoke, shouldUseBridge } from "./bridge";
+import { bridgeInvoke, isClient, shouldUseBridge } from "./bridge";
+import type { PosDisplayGroup, PosDisplaySubgroup } from "./posDisplayGroups";
 
 export type RestaurantChannel = "dine_in" | "takeaway" | "delivery";
 export type RestaurantStatus = "open" | "pending" | "sent" | "preparing" | "ready" | "served" | "billed" | "cancelled";
-export type RestaurantKind = "table" | "category" | "menuItem" | "station" | "reservation";
+export type RestaurantKind = "table" | "category" | "menuItem" | "station" | "reservation" | "posGroup" | "posSubgroup";
 
 export type RestaurantTable = {
   id: number; branchId: number; code: string; nameAr: string; nameEn?: string | null;
@@ -13,7 +14,11 @@ export type RestaurantTable = {
 export type RestaurantCategory = {
   id: number; code: string; nameAr: string; nameEn?: string | null; sortOrder?: number; isActive?: boolean;
 };
-export type RestaurantModifierOption = { id: string; nameAr: string; nameEn?: string; price?: number; priceDelta?: number };
+export type RestaurantModifierOption = {
+  id: string; nameAr: string; nameEn?: string; price?: number; priceDelta?: number;
+  itemId?: number; itemType?: "stock" | "service"; vatRate?: number; vatIncluded?: boolean;
+  consumptionQtyPerSelection?: number;
+};
 export type RestaurantModifierGroup = {
   id: string; nameAr: string; nameEn?: string; minSelections?: number; maxSelections?: number;
   options: RestaurantModifierOption[];
@@ -77,6 +82,24 @@ export function createRestaurantRepository(api: ApiClient | null, standalone: bo
     listStations: () => standalone
       ? listLocal("station") as Promise<RestaurantStation[]>
       : cloud().rKitchenStations() as Promise<RestaurantStation[]>,
+    listPosDisplayGroups: () => standalone
+      ? listLocal("posGroup") as Promise<PosDisplayGroup[]>
+      : isClient()
+        ? listLocal("cloudPosGroup") as Promise<PosDisplayGroup[]>
+        : cloud().posItemGroups() as Promise<PosDisplayGroup[]>,
+    listPosDisplaySubgroups: () => standalone
+      ? listLocal("posSubgroup") as Promise<PosDisplaySubgroup[]>
+      : isClient()
+        ? listLocal("cloudPosSubgroup") as Promise<PosDisplaySubgroup[]>
+        : cloud().posItemSubgroups() as Promise<PosDisplaySubgroup[]>,
+    saveLocalPosDisplayGroup: (row: Omit<PosDisplayGroup, "id"> & { id?: number }) => {
+      if (!standalone) return Promise.reject(new Error("تُدار مجموعات الويب من ERP."));
+      return local<PosDisplayGroup>("save", { kind: "posGroup", row });
+    },
+    saveLocalPosDisplaySubgroup: (row: Omit<PosDisplaySubgroup, "id"> & { id?: number }) => {
+      if (!standalone) return Promise.reject(new Error("تُدار مجموعات الويب من ERP."));
+      return local<PosDisplaySubgroup>("save", { kind: "posSubgroup", row });
+    },
     listOrders: (branchId?: number | null) => standalone
       ? listLocal("order", branchId) as Promise<RestaurantOrder[]>
       : cloud().rOrders() as Promise<RestaurantOrder[]>,

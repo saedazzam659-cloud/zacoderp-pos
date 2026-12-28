@@ -31,6 +31,7 @@ import RestaurantDesktop from "./RestaurantDesktop";
 import CustomersAdmin from "./CustomersAdmin";
 import ItemsAdmin from "./ItemsAdmin";
 import ItemGroupsAdmin from "./ItemGroupsAdmin";
+import PosDisplayGroupsAdmin from "./PosDisplayGroupsAdmin";
 import BrandsAdmin from "./BrandsAdmin";
 import UomAdmin from "./UomAdmin";
 import UpdatesScreen from "./UpdatesScreen";
@@ -235,7 +236,7 @@ const NAV_GROUPS: NavGroupDef[] = [
     icon: "🏬",
     label: "المخازن",
     members: [
-      "items", "item_groups", "brands", "bulk_price_update", "uom", "units", "warehouses", "warehouse_groups", "stock_transfers",
+      "items", "item_groups", "pos_display_groups", "brands", "bulk_price_update", "uom", "units", "warehouses", "warehouse_groups", "stock_transfers",
       "stocktakes", "stock_adjustments", "stock_movements", "low_stock",
       "stock_import", "item_import", "item_card", "stock_valuation", "warehouse_stock", "slow_moving", "free_quantities", "item_sales_valuation",
       "inventory_dashboard", "smart_alerts", "goods_deliveries",
@@ -688,6 +689,7 @@ export default function PosShell({
     { id: "supplier_groups",  icon: "🗂️", label: "مجموعات الموردين", perm: "supplier_groups" },
     { id: "items",            icon: "📦", label: "الأصناف", perm: "items" },
     { id: "item_groups",      icon: "🗂️", label: "مجموعات الأصناف", perm: "item_groups" },
+    { id: "pos_display_groups", icon: "🗂️", label: "مجموعات عرض نقاط البيع", perm: "item_groups" },
     { id: "brands",           icon: "🏷️", label: "العلامات التجارية", perm: "brands" },
     { id: "stock_import",     icon: "📥", label: "استيراد الأرصدة", perm: "stock_import" },
     { id: "item_import",      icon: "📤", label: "استيراد الأصناف من ملف", perm: "item_import" },
@@ -801,6 +803,7 @@ export default function PosShell({
     { id: "customers", icon: "👥", label: "العملاء" },
     { id: "items",     icon: "📦", label: "الأصناف" },
     { id: "item_groups", icon: "🗂️", label: "مجموعات الأصناف" },
+    { id: "pos_display_groups", icon: "🗂️", label: "مجموعات عرض نقاط البيع" },
     { id: "brands",    icon: "🏷️", label: "العلامات التجارية" },
     { id: "stock_import", icon: "📥", label: "استيراد الأرصدة" },
     { id: "item_import", icon: "📤", label: "استيراد الأصناف من ملف" },
@@ -855,7 +858,7 @@ export default function PosShell({
           {v === "sales" && (
             usesNewRegisterScreen(vertical)
               ? <RegisterScreen companyName={effectiveCompanyName} posSessionId={posSessionId} cashierName={effectiveCashierName} reuseInvoiceId={reuseInvoiceId} onReuseConsumed={() => setReuseInvoiceId(null)} />
-              : <SalesScreen companyName={effectiveCompanyName} posSessionId={posSessionId} cashierName={effectiveCashierName} reuseInvoiceId={reuseInvoiceId} onReuseConsumed={() => setReuseInvoiceId(null)} />
+              : <SalesScreen companyName={effectiveCompanyName} posSessionId={posSessionId} cashierName={effectiveCashierName} standalone={standalone} companyId={cashierContext?.companyId} reuseInvoiceId={reuseInvoiceId} onReuseConsumed={() => setReuseInvoiceId(null)} />
           )}
           {v === "returns" && <div style={S.pagePad}><ReturnsScreen companyName={effectiveCompanyName} cashierName={effectiveCashierName} /></div>}
           {v === "pos_invoices" && <div style={S.pagePad}><PosInvoices companyName={effectiveCompanyName} cashierName={effectiveCashierName} onReuse={(id) => { setReuseInvoiceId(id); setView("sales"); }} /></div>}
@@ -886,8 +889,9 @@ export default function PosShell({
             </div>
           )}
           {v === "customers" && <div style={S.pagePad}><CustomersAdmin /></div>}
-          {v === "items" && <div style={S.pagePad}><ItemsAdmin /></div>}
+          {v === "items" && <div style={S.pagePad}><ItemsAdmin api={api} standalone={standalone} /></div>}
           {v === "item_groups" && <div style={S.pagePad}><ItemGroupsAdmin /></div>}
+          {v === "pos_display_groups" && <div style={S.pagePad}><PosDisplayGroupsAdmin api={api} standalone={standalone} /></div>}
           {v === "brands" && <div style={S.pagePad}><BrandsAdmin /></div>}
           {v === "stock_import" && <div style={S.pagePad}><StockImport onDone={() => void refreshLowStock()} /></div>}
           {v === "item_import" && <div style={S.pagePad}><ItemImport /></div>}
@@ -1480,6 +1484,7 @@ function labelFor(v: View): string {
     customers: "العملاء",
     items: "الأصناف",
     item_groups: "مجموعات الأصناف",
+    pos_display_groups: "مجموعات عرض نقاط البيع",
     brands: "العلامات التجارية",
     stock_import: "استيراد الأرصدة الافتتاحية",
     item_import: "استيراد الأصناف من ملف",

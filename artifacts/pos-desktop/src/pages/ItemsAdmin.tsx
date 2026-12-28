@@ -24,6 +24,9 @@ import {
   useHideZeros, blankIfZero, setItemFormLayout, uiText, useItemFormLayout, useUiLanguage, type UiLanguage,
 } from "../lib/appSettings";
 import { DocumentEditorSection, DocumentEditorShell } from "../components/DocumentEditorShell";
+import type { ApiClient } from "../lib/api";
+import { createRestaurantRepository } from "../lib/restaurant";
+import type { PosDisplayGroup, PosDisplaySubgroup } from "../lib/posDisplayGroups";
 
 const itemFormTemplateStyles = `
   .zitem-form-editor .zitem-form-panel {
@@ -227,7 +230,7 @@ function downloadCsv(content: string, filename: string): void {
   void saveText(content, filename);
 }
 
-export default function ItemsAdmin() {
+export default function ItemsAdmin({ api, standalone }: { api: ApiClient | null; standalone: boolean }) {
   const language = useUiLanguage();
   const text = (ar: string, en: string) => uiText(ar, en, language);
   const [rows, setRows] = useState<LocalItem[]>([]);
@@ -634,6 +637,8 @@ export default function ItemsAdmin() {
       {showForm && (
         <ItemForm
           initial={editing}
+          api={api}
+          standalone={standalone}
           isPharmacy={isPharmacy}
           canRetailVariants={vertical === "retail"}
           onClose={() => setShowForm(false)}
@@ -1146,8 +1151,10 @@ function ImportCsvModal({
   );
 }
 
-function ItemForm({ initial, isPharmacy, canRetailVariants, onClose, onSaved }: {
+function ItemForm({ initial, api, standalone, isPharmacy, canRetailVariants, onClose, onSaved }: {
   initial: LocalItem | null;
+  api: ApiClient | null;
+  standalone: boolean;
   isPharmacy: boolean;
   canRetailVariants: boolean;
   onClose: () => void;
@@ -1158,6 +1165,29 @@ function ItemForm({ initial, isPharmacy, canRetailVariants, onClose, onSaved }: 
   const itemFormLayout = useItemFormLayout();
   const uoms = listUom();
   const itemGroups = listItemGroups();
+  const restaurantRepo = useMemo(() => createRestaurantRepository(api, standalone), [api, standalone]);
+  const [posGroups, setPosGroups] = useState<PosDisplayGroup[]>([]);
+  const [posSubgroups, setPosSubgroups] = useState<PosDisplaySubgroup[]>([]);
+  const [posGroupLoadError, setPosGroupLoadError] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([
+      restaurantRepo.listPosDisplayGroups(),
+      restaurantRepo.listPosDisplaySubgroups(),
+    ]).then(([groups, subgroups]) => {
+      if (cancelled) return;
+      setPosGroups(groups);
+      setPosSubgroups(subgroups);
+      setPosGroupLoadError(null);
+    }).catch(() => {
+      if (!cancelled) {
+        setPosGroups([]);
+        setPosSubgroups([]);
+        setPosGroupLoadError("تعذر تحميل مجموعات العرض؛ راجع الاتصال أو صلاحية الأصناف.");
+      }
+    });
+    return () => { cancelled = true; };
+  }, [restaurantRepo]);
   const hideZeros = useHideZeros();
   const [form, setForm] = useState<CreateItemInput>({
     code: initial?.code ?? "",
@@ -1199,6 +1229,8 @@ function ItemForm({ initial, isPharmacy, canRetailVariants, onClose, onSaved }: 
       subgroupName: saved.subgroupName ?? "",
       posGroupName: saved.posGroupName ?? "",
       posSubgroupName: saved.posSubgroupName ?? "",
+      posGroupId: saved.posGroupId ?? initial?.posGroupId ?? null,
+      posSubgroupId: saved.posSubgroupId ?? initial?.posSubgroupId ?? null,
       reorderLevel: saved.reorderLevel ?? 0,
       maxLevel: saved.maxLevel ?? null,
       costMethod: saved.costMethod ?? "weighted_avg",
@@ -1429,6 +1461,8 @@ function ItemForm({ initial, isPharmacy, canRetailVariants, onClose, onSaved }: 
         { field: "subgroupName", before: initial.metadata?.subgroupName, after: profile.subgroupName },
         { field: "posGroupName", before: initial.metadata?.posGroupName, after: profile.posGroupName },
         { field: "posSubgroupName", before: initial.metadata?.posSubgroupName, after: profile.posSubgroupName },
+        { field: "posGroupId", before: initial.posGroupId, after: profile.posGroupId },
+        { field: "posSubgroupId", before: initial.posSubgroupId, after: profile.posSubgroupId },
         { field: "costMethod", before: initial.metadata?.costMethod, after: profile.costMethod },
         { field: "discountType", before: initial.metadata?.discountType, after: profile.discountType },
         { field: "discountValue", before: initial.metadata?.discountValue, after: profile.discountValue },
@@ -1690,8 +1724,11 @@ function ItemForm({ initial, isPharmacy, canRetailVariants, onClose, onSaved }: 
     && ["stock", "service"].includes(item.metadata?.businessType ?? (item.nature === "service" ? "service" : "stock")),
   );
   const subgroupSuggestions = Array.from(new Set(availableItems.map((item) => item.metadata?.subgroupName?.trim()).filter((value): value is string => !!value)));
-  const posGroupSuggestions = Array.from(new Set(availableItems.map((item) => item.metadata?.posGroupName?.trim()).filter((value): value is string => !!value)));
-  const posSubgroupSuggestions = Array.from(new Set(availableItems.map((item) => item.metadata?.posSubgroupName?.trim()).filter((value): value is string => !!value)));
+  const selectedPosGroup = posGroups.find((group) => group.id === profile.posGroupId);
+  const selectedPosSubgroup = posSubgroups.find((subgroup) => subgroup.id === profile.posSubgroupId);
+  const childPosSubgroups = posSubgroups.filter((subgroup) =>
+    subgroup.parentPosGroupId === profile.posGroupId && subgroup.isActive !== false,
+  );
 
   return (
     <DocumentEditorShell
@@ -1772,10 +1809,52 @@ function ItemForm({ initial, isPharmacy, canRetailVariants, onClose, onSaved }: 
               <input list="item-subgroup-suggestions" value={profile.subgroupName ?? ""} onChange={(e) => patchProfile({ subgroupName: e.target.value })} style={S.input} />
             </Field>
             <Field label={text("مجموعة نقاط البيع", "POS group")}>
-              <input list="item-pos-group-suggestions" value={profile.posGroupName ?? ""} onChange={(e) => patchProfile({ posGroupName: e.target.value })} style={S.input} />
+              <select
+                data-testid="select-item-pos-display-group"
+                value={profile.posGroupId ?? ""}
+                disabled={!standalone}
+                onChange={(e) => {
+                  const id = e.target.value === "" ? null : Number(e.target.value);
+                  const group = posGroups.find((candidate) => candidate.id === id);
+                  patchProfile({
+                    posGroupId: id,
+                    posGroupName: group?.nameAr ?? "",
+                    posSubgroupId: null,
+                    posSubgroupName: "",
+                  });
+                }}
+                style={S.input}
+              >
+                <option value="">{standalone ? text("— بدون مجموعة —", "— No group —") : (selectedPosGroup?.nameAr ?? profile.posGroupName ?? "—")}</option>
+                {standalone && posGroups.filter((group) => group.isActive !== false).map((group) => (
+                  <option key={group.id} value={group.id}>{group.nameAr}</option>
+                ))}
+                {!standalone && profile.posGroupId != null && (
+                  <option value={profile.posGroupId}>{selectedPosGroup?.nameAr ?? profile.posGroupName ?? profile.posGroupId}</option>
+                )}
+              </select>
             </Field>
             <Field label={text("المجموعة الفرعية لنقاط البيع", "POS subgroup")}>
-              <input list="item-pos-subgroup-suggestions" value={profile.posSubgroupName ?? ""} onChange={(e) => patchProfile({ posSubgroupName: e.target.value })} style={S.input} />
+              <select
+                data-testid="select-item-pos-display-subgroup"
+                value={profile.posSubgroupId ?? ""}
+                disabled={!standalone || !profile.posGroupId}
+                onChange={(e) => {
+                  const id = e.target.value === "" ? null : Number(e.target.value);
+                  const subgroup = childPosSubgroups.find((candidate) => candidate.id === id);
+                  patchProfile({ posSubgroupId: id, posSubgroupName: subgroup?.nameAr ?? "" });
+                }}
+                style={S.input}
+              >
+                <option value="">{standalone ? text("— بدون مجموعة فرعية —", "— No subgroup —") : (selectedPosSubgroup?.nameAr ?? profile.posSubgroupName ?? "—")}</option>
+                {standalone && childPosSubgroups.map((subgroup) => (
+                  <option key={subgroup.id} value={subgroup.id}>{subgroup.nameAr}</option>
+                ))}
+                {!standalone && profile.posSubgroupId != null && (
+                  <option value={profile.posSubgroupId}>{selectedPosSubgroup?.nameAr ?? profile.posSubgroupName ?? profile.posSubgroupId}</option>
+                )}
+              </select>
+              {posGroupLoadError && <small style={{ color: "#b91c1c" }}>{posGroupLoadError}</small>}
             </Field>
             <Field label={`${text("وحدة القياس الأساسية", "Base unit of measure")} *`}>
               <SearchCombobox value={form.uomId ?? ""}
@@ -1789,8 +1868,6 @@ function ItemForm({ initial, isPharmacy, canRetailVariants, onClose, onSaved }: 
             </Field>
           </div>
           <datalist id="item-subgroup-suggestions">{subgroupSuggestions.map((name) => <option key={name} value={name} />)}</datalist>
-          <datalist id="item-pos-group-suggestions">{posGroupSuggestions.map((name) => <option key={name} value={name} />)}</datalist>
-          <datalist id="item-pos-subgroup-suggestions">{posSubgroupSuggestions.map((name) => <option key={name} value={name} />)}</datalist>
           </>
         )}
 

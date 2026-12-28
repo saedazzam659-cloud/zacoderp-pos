@@ -95,7 +95,7 @@ fn item_snapshot(conn: &Connection, item_id: i64) -> Result<Value, String> {
 }
 
 fn validate_master_kind(kind: &str) -> Result<(), String> {
-    if ["table", "category", "menuItem", "station", "reservation"].contains(&kind) {
+    if ["table", "category", "menuItem", "station", "reservation", "posGroup", "posSubgroup"].contains(&kind) {
         Ok(())
     } else {
         Err("نوع سجل المطعم غير مسموح".into())
@@ -126,6 +126,27 @@ fn save_master(conn: &mut Connection, payload: &Value) -> Result<Value, String> 
     }
     if kind == "category" && (text(&row, "code").is_none() || text(&row, "nameAr").is_none()) {
         return Err("أدخل كود القسم واسمه بالعربية".into());
+    }
+    if ["posGroup", "posSubgroup"].contains(&kind.as_str()) {
+        let code = text(&row, "code").ok_or("كود مجموعة العرض مطلوب")?;
+        if text(&row, "nameAr").is_none() {
+            return Err("اسم مجموعة العرض بالعربية مطلوب".into());
+        }
+        if list_records(&tx, &kind, None)?.iter().any(|other|
+            other.get("id").and_then(Value::as_i64) != Some(id) &&
+            other.get("code").and_then(Value::as_str) == Some(code.as_str())
+        ) {
+            return Err("كود مجموعة العرض مستخدم بالفعل".into());
+        }
+        if kind == "posSubgroup" {
+            let parent_id = required_i64(&row, "parentPosGroupId")?;
+            if record(&tx, "posGroup", parent_id)?.is_none() {
+                return Err("مجموعة العرض الرئيسية غير موجودة".into());
+            }
+        }
+        if row.get("isActive").is_none() {
+            row["isActive"] = json!(true);
+        }
     }
     if kind == "category" || kind == "menuItem" {
         if let Some(code) = text(&row, "code") {
@@ -584,6 +605,10 @@ fn delete_master(conn: &mut Connection, payload: &Value) -> Result<Value, String
             return Err("لا يمكن حذف طاولة مرتبطة بطلب".into());
         }
     }
+    if kind == "posGroup" && list_records(&tx, "posSubgroup", None)?.iter()
+        .any(|row| row.get("parentPosGroupId").and_then(Value::as_i64) == Some(id)) {
+        return Err("عطّل أو انقل المجموعات الفرعية قبل حذف المجموعة".into());
+    }
     if kind == "category" && !list_records(&tx, "menuItem", None)?.iter()
         .any(|item| item.get("categoryId").and_then(Value::as_i64) == Some(id)) {
         // Safe to delete only when no menu items refer to it.
@@ -629,6 +654,27 @@ fn bill_order(conn: &mut Connection, payload: &Value) -> Result<Value, String> {
     Ok(result)
 }
 
+fn cache_cloud_pos_groups(conn: &mut Connection, payload: &Value) -> Result<Value, String> {
+    let company_id = required_i64(payload, "companyId")?;
+    let groups = payload.get("groups").and_then(Value::as_array).ok_or("مجموعات العرض غير صالحة")?;
+    let subgroups = payload.get("subgroups").and_then(Value::as_array).ok_or("المجموعات الفرعية غير صالحة")?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+    tx.execute(
+        "DELETE FROM restaurant_records WHERE kind IN ('cloudPosGroup','cloudPosSubgroup')",
+        [],
+    ).map_err(|e| e.to_string())?;
+    for (kind, rows) in [("cloudPosGroup", groups), ("cloudPosSubgroup", subgroups)] {
+        for row in rows {
+            let id = required_i64(row, "id")?;
+            let mut cached = row.clone();
+            cached["companyId"] = json!(company_id);
+            write_record(&tx, kind, id, cached)?;
+        }
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(json!({ "ok": true, "groups": groups.len(), "subgroups": subgroups.len() }))
+}
+
 #[tauri::command]
 pub fn restaurant_local_command(action: String, payload_json: String) -> Result<Value, String> {
     let payload: Value = serde_json::from_str(&payload_json).map_err(|e| e.to_string())?;
@@ -636,11 +682,16 @@ pub fn restaurant_local_command(action: String, payload_json: String) -> Result<
     let result = match action.as_str() {
         "list" => {
             let kind = text(&payload, "kind").ok_or("حدد نوع السجل")?;
-            if kind != "order" {
-                validate_master_kind(&kind)?;
-            }
+            validate_master_kind(&kind).or_else(|_| {
+                if ["order", "cloudPosGroup", "cloudPosSubgroup"].contains(&kind.as_str()) {
+                    Ok(())
+                } else {
+                    Err("نوع سجل المطعم غير مسموح".into())
+                }
+            })?;
             json!(list_records(&conn, &kind, payload.get("branchId").and_then(Value::as_i64))?)
         }
+        "cachePosGroups" => cache_cloud_pos_groups(&mut conn, &payload)?,
         "save" => save_master(&mut conn, &payload)?,
         "delete" => delete_master(&mut conn, &payload)?,
         "createOrder" => create_order(&mut conn, &payload)?,

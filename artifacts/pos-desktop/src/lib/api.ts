@@ -58,8 +58,21 @@ export type PullResponse = {
   serverTime: string;
   entities: {
     customers?: Array<{ id: number; nameAr: string; nameEn: string | null; phone: string | null; vatNumber: string | null; createdAt: string }>;
-    items?: Array<{ id: number; code: string; nameAr: string; nameEn: string | null; barcode: string | null; costPrice?: string | null; salePrice: string; vatRate: string; updatedAt: string }>;
-    settings?: Array<{ enableOfflinePos: boolean; serverTime: string; windowsModules?: Record<string, boolean>; renewalMessage?: string; clockUnblockAt?: string | null }>;
+    items?: Array<{
+      id: number; code: string; nameAr: string; nameEn: string | null; barcode: string | null;
+      posGroupId?: number | null; posSubgroupId?: number | null;
+      costPrice?: string | null; salePrice: string; vatRate: string; updatedAt: string;
+    }>;
+    settings?: Array<{
+      enableOfflinePos: boolean;
+      companyId?: number;
+      serverTime: string;
+      windowsModules?: Record<string, boolean>;
+      posGroups?: Array<{ id: number; code: string; nameAr: string; nameEn?: string | null; imageUrl?: string | null }>;
+      posSubgroups?: Array<{ id: number; parentPosGroupId: number; code: string; nameAr: string; nameEn?: string | null; imageUrl?: string | null; isActive?: boolean; sortOrder?: number }>;
+      renewalMessage?: string;
+      clockUnblockAt?: string | null;
+    }>;
   };
 };
 
@@ -321,6 +334,10 @@ export function createApi(opts: {
     rUpdateMenuItem: (id: number, body: Record<string, unknown>) => call<any>("PUT", `/api/pos-restaurant/menu/items/${id}`, body),
     rDeleteMenuItem: (id: number) => call<{ ok: true }>("DELETE", `/api/pos-restaurant/menu/items/${id}`),
     rKitchenStations: () => call<any[]>("GET", "/api/pos-restaurant/menu/kitchen-stations"),
+    // The ERP owns POS display groups in cloud mode; Standalone stores its
+    // equivalent groups locally in SQLite.
+    posItemGroups: () => call<any[]>("GET", "/api/inventory/pos-item-groups"),
+    posItemSubgroups: () => call<any[]>("GET", "/api/inventory/pos-item-subgroups"),
     rCreateKitchenStation: (body: { nameAr: string; nameEn?: string }) =>
       call<any>("POST", "/api/pos-restaurant/menu/kitchen-stations", body),
     rUpdateKitchenStation: (id: number, body: Record<string, unknown>) =>

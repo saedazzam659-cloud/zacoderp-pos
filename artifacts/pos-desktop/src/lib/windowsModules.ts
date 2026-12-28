@@ -17,6 +17,7 @@
 // ─────────────────────────────────────────────────────────────────────────
 
 import { moduleForView, profileForView, type WindowsView, type AppProfile } from "./moduleRegistry";
+import { hasStandaloneRestaurantEntitlement } from "./restaurantEntitlement";
 
 const LS_FLAGS = "pos_desktop_windows_modules";
 
@@ -60,6 +61,11 @@ type GateOpts = {
 
 /** Master visibility gate for a Windows screen. */
 export function isModuleEnabled(view: WindowsView, opts: GateOpts): boolean {
+  // Restaurant POS is a separately licensed standalone add-on. It also depends
+  // on the base POS entitlement; legacy module-less licenses do not gain it.
+  if (view === "restaurant" && opts.standalone) {
+    return hasStandaloneRestaurantEntitlement(opts.licenseModules);
+  }
   // ZATCA is a new, Saudi-only standalone add-on. Unlike old general module
   // lists, a legacy license must not receive this new entitlement implicitly.
   if (view === "zatca" && opts.standalone) {

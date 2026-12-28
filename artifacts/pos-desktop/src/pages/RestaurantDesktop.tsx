@@ -729,14 +729,16 @@ export default function RestaurantDesktop({
             </form>
             <form style={subCard} onSubmit={(e) => {
               e.preventDefault();
-              let modifierGroups: RestaurantModifierGroup[] = [];
-              if (menuForm.modifiersJson.trim()) {
-                try { modifierGroups = JSON.parse(menuForm.modifiersJson); }
-                catch { setError(t("تنسيق الإضافات يجب أن يكون JSON صحيحاً", "Modifier groups must be valid JSON")); return; }
-              }
               const linked = catalog.find((item) => String(item.id) === menuForm.itemId);
               const itemId = linked?.id ?? null;
               if (!itemId) { setError(t("الصنف غير موجود في دليل النظام أو لم يتم سحبه من السحابة", "Linked catalog item is missing or has not been pulled")); return; }
+              let modifierGroups: RestaurantModifierGroup[] = standalone
+                ? itemModifiersForRestaurant(linked, catalog)
+                : [];
+              if (!modifierGroups.length && menuForm.modifiersJson.trim()) {
+                try { modifierGroups = JSON.parse(menuForm.modifiersJson); }
+                catch { setError(t("تنسيق الإضافات يجب أن يكون JSON صحيحاً", "Modifier groups must be valid JSON")); return; }
+              }
               void saveMaster("menuItem", {
                 code: menuForm.code, nameAr: menuForm.nameAr, nameEn: menuForm.nameEn,
                 categoryId: Number(menuForm.categoryId), itemId, price: Number(menuForm.price),
@@ -755,10 +757,25 @@ export default function RestaurantDesktop({
               </div>
               <div style={{ ...twoCols, marginTop: 7 }}>
                 <select required style={baseInput} value={menuForm.categoryId} onChange={(e) => setMenuForm({ ...menuForm, categoryId: e.target.value })}><option value="">{t("اختر القسم", "Choose category")}</option>{categories.map((cat) => <option value={cat.id} key={cat.id}>{language === "en" ? cat.nameEn || cat.nameAr : cat.nameAr}</option>)}</select>
-                 <select required style={baseInput} value={menuForm.itemId} onChange={(e) => setMenuForm({ ...menuForm, itemId: e.target.value })}><option value="">{t("اربط بصنف حالي", "Link existing item")}</option>{catalog.filter((item) => !item.nature || ["stock", "service"].includes(item.nature)).map((item) => <option value={item.id} key={item.id}>{language === "en" ? item.nameEn || item.nameAr : item.nameAr} · {item.code || item.id}</option>)}</select>
+                 <select data-testid="select-restaurant-linked-item" required style={baseInput} value={menuForm.itemId} onChange={(e) => {
+                   const selectedId = e.target.value;
+                   const linked = catalog.find((item) => String(item.id) === selectedId);
+                   const localModifiers = standalone ? itemModifiersForRestaurant(linked, catalog) : [];
+                   setMenuForm({
+                     ...menuForm,
+                     itemId: selectedId,
+                     ...(localModifiers.length ? { modifiersJson: JSON.stringify(localModifiers) } : {}),
+                   });
+                 }}><option value="">{t("اربط بصنف حالي", "Link existing item")}</option>{catalog.filter((item) => !item.nature || ["stock", "service"].includes(item.nature)).map((item) => <option value={item.id} key={item.id}>{language === "en" ? item.nameEn || item.nameAr : item.nameAr} · {item.code || item.id}</option>)}</select>
               </div>
               <select style={{ ...baseInput, marginTop: 7 }} value={menuForm.station} onChange={(e) => setMenuForm({ ...menuForm, station: e.target.value })}><option value="">{t("بدون محطة محددة", "No kitchen station")}</option>{stations.map((station) => <option key={station.id} value={station.stationKey}>{language === "en" ? station.nameEn || station.nameAr : station.nameAr}</option>)}</select>
-              <textarea style={{ ...baseInput, minHeight: 80, marginTop: 7, fontFamily: "monospace" }} placeholder={t('الإضافات JSON (اختياري)، مثال: [{"id":"size","nameAr":"الحجم","minSelections":1,"maxSelections":1,"options":[{"id":"large","nameAr":"كبير","price":5}]}]', 'Optional modifier groups JSON')} value={menuForm.modifiersJson} onChange={(e) => setMenuForm({ ...menuForm, modifiersJson: e.target.value })} />
+              {standalone ? (
+                <div data-testid="text-restaurant-addons-source" style={{ marginTop: 8, padding: 10, borderRadius: 7, background: "#f1f5f9", color: "#475569", fontSize: 13 }}>
+                  {t("تأتي الإضافات من إعدادات الصنف المرتبط. أضف الأصناف الإضافية من تبويب «إضافات وخيارات المطعم» في شاشة الأصناف.", "Add-ons come from the linked item's Restaurant modifiers tab. Configure linked catalog items there.")}
+                </div>
+              ) : (
+                <textarea style={{ ...baseInput, minHeight: 80, marginTop: 7, fontFamily: "monospace" }} placeholder={t('الإضافات JSON (اختياري)، مثال: [{"id":"size","nameAr":"الحجم","minSelections":1,"maxSelections":1,"options":[{"id":"large","nameAr":"كبير","price":5}]}]', 'Optional modifier groups JSON')} value={menuForm.modifiersJson} onChange={(e) => setMenuForm({ ...menuForm, modifiersJson: e.target.value })} />
+              )}
               <button style={{ ...primaryButton, marginTop: 8 }} disabled={busy || !categories.length}>{t("حفظ صنف القائمة", "Save menu item")}</button>
             </form>
             <form style={subCard} onSubmit={(e) => { e.preventDefault(); void saveMaster("station", { ...stationForm, stationKey: stationForm.stationKey || stationForm.nameAr.trim().toLowerCase().replace(/\s+/g, "-"), isActive: true }, () => setStationForm({ stationKey: "", nameAr: "", nameEn: "" })); }}>
@@ -1071,6 +1088,30 @@ async function printRestaurantReceipt(
     { text: `${language === "en" ? "Payment" : "الدفع"}: ${method === "cash" ? (language === "en" ? "Cash" : "نقدي") : (language === "en" ? "Card" : "بطاقة")}` },
   ];
   await printReceipt({ printerName, header: [{ text: companyName, center: true }], body, footer: [{ text: new Date().toLocaleString(), center: true }], cut: true });
+}
+
+function itemModifiersForRestaurant(item: LocalItem | undefined, catalog: LocalItem[]): RestaurantModifierGroup[] {
+  return (item?.metadata?.restaurantModifierGroups ?? []).map((group) => ({
+    id: group.id,
+    nameAr: group.nameAr,
+    nameEn: group.nameEn ?? undefined,
+    minSelections: group.required ? Math.max(1, group.minSelect) : group.minSelect,
+    maxSelections: group.selectionMode === "single" ? 1 : Math.max(1, group.maxSelect),
+    options: group.options.map((option) => {
+      const linked = catalog.find((candidate) => candidate.id === option.itemId);
+      return {
+        id: option.id,
+        itemId: option.itemId,
+        itemType: (linked?.metadata?.businessType ?? linked?.nature) === "service" ? "service" : "stock",
+        nameAr: linked?.nameAr ?? `صنف ${option.itemId}`,
+        nameEn: linked?.nameEn ?? undefined,
+        price: Number(option.extraPrice) || 0,
+        vatRate: Number(linked?.vatRate) || 0,
+        vatIncluded: true,
+        consumptionQtyPerSelection: Number(option.consumptionQtyPerSelection) || 1,
+      };
+    }),
+  }));
 }
 
 function channelLabel(channel: RestaurantChannel, language: string) {

@@ -40,6 +40,8 @@ async function isStandalone(): Promise<boolean> {
 interface ItemMeta {
   units?: ItemUnit[] | null;
   groupId?: number | null;
+  posGroupId?: number | null;
+  posSubgroupId?: number | null;
   nature?: "service" | "stock" | null;
   itemType?: ItemBusinessNature | "other" | null;
 }
@@ -56,10 +58,13 @@ function dropMeta(id: number): void {
   if (id in all) { delete all[id]; lsWrite(LS_KEYS.itemMeta, all); }
 }
 function metaFrom(input: { units?: ItemUnit[] | null; groupId?: number | null;
+  posGroupId?: number | null; posSubgroupId?: number | null; metadata?: ItemWebProfile;
   nature?: ItemMeta["nature"]; itemType?: ItemMeta["itemType"]; }): ItemMeta {
   return {
     units: input.units ?? null,
     groupId: input.groupId ?? null,
+    posGroupId: input.posGroupId ?? input.metadata?.posGroupId ?? null,
+    posSubgroupId: input.posSubgroupId ?? input.metadata?.posSubgroupId ?? null,
     nature: input.nature ?? null,
     itemType: input.itemType ?? null,
   };
@@ -196,6 +201,8 @@ export interface ItemWebProfile {
   subgroupName?: string;
   posGroupName?: string;
   posSubgroupName?: string;
+  posGroupId?: number | null;
+  posSubgroupId?: number | null;
   reorderLevel?: number;
   maxLevel?: number | null;
   costMethod?: ItemCostMethod;
@@ -242,6 +249,9 @@ export interface LocalItem {
   // Classification (LOCAL-ONLY — LS overlay, no SQLite/cloud column).
   /** FK to itemGroups.id (مجموعة الصنف). */
   groupId?: number | null;
+  /** Separate POS display-group links; never uses accounting groupId. */
+  posGroupId?: number | null;
+  posSubgroupId?: number | null;
   /** طبيعة الصنف: "service" = خدمي، "stock" = مخزني. */
   nature?: "service" | "stock" | null;
   /** نوع الصنف: تام / نصف مصنع / مواد خام / أخرى. */
@@ -474,6 +484,7 @@ export async function seedDemoItems(): Promise<number> {
 export async function upsertItemsFromCloud(remote: Array<{
   id: number; code: string; nameAr: string; nameEn: string | null;
   barcode: string | null; costPrice?: string | number | null;
+  posGroupId?: number | null; posSubgroupId?: number | null;
   salePrice: string; vatRate: string; updatedAt?: string;
 }>): Promise<number> {
   // Coerce string prices/rates → number once at the boundary.
@@ -483,6 +494,8 @@ export async function upsertItemsFromCloud(remote: Array<{
     nameAr: r.nameAr,
     nameEn: r.nameEn,
     barcode: r.barcode,
+    posGroupId: r.posGroupId ?? null,
+    posSubgroupId: r.posSubgroupId ?? null,
     costPrice: r.costPrice == null ? undefined : Number(r.costPrice),
     salePrice: Number(r.salePrice),
     vatRate: Number(r.vatRate),
@@ -490,7 +503,7 @@ export async function upsertItemsFromCloud(remote: Array<{
 
   if (shouldUseBridge()) {
     try {
-      return await tauriInvoke<number>("upsert_items_from_cloud", {
+      const written = await tauriInvoke<number>("upsert_items_from_cloud", {
         rows: normalized.map((r) => ({
           cloud_id: r.cloudId,
           code: r.code,
@@ -502,6 +515,18 @@ export async function upsertItemsFromCloud(remote: Array<{
           vat_rate: r.vatRate,
         })),
       });
+      const localRows = await listItems();
+      const byCloudId = new Map(localRows.filter((row) => row.cloudId != null).map((row) => [row.cloudId as number, row]));
+      for (const remoteItem of normalized) {
+        const localItem = byCloudId.get(remoteItem.cloudId);
+        if (localItem) {
+          writeMetaFor(localItem.id, {
+            posGroupId: remoteItem.posGroupId,
+            posSubgroupId: remoteItem.posSubgroupId,
+          });
+        }
+      }
+      return written;
     } catch { /* fall through to localStorage */ }
   }
 
@@ -521,6 +546,8 @@ export async function upsertItemsFromCloud(remote: Array<{
         ...(r.costPrice == null ? {} : { costPrice: r.costPrice }),
         salePrice: r.salePrice,
         vatRate: r.vatRate,
+        posGroupId: r.posGroupId,
+        posSubgroupId: r.posSubgroupId,
         updatedAt: new Date().toISOString(),
       });
     } else {
@@ -535,6 +562,8 @@ export async function upsertItemsFromCloud(remote: Array<{
         costPrice: r.costPrice ?? 0,
         salePrice: r.salePrice,
         vatRate: r.vatRate,
+        posGroupId: r.posGroupId,
+        posSubgroupId: r.posSubgroupId,
         updatedAt: new Date().toISOString(),
       });
     }
