@@ -636,9 +636,9 @@ pub fn restaurant_local_command(action: String, payload_json: String) -> Result<
     let result = match action.as_str() {
         "list" => {
             let kind = text(&payload, "kind").ok_or("حدد نوع السجل")?;
-            validate_master_kind(&kind).or_else(|_| {
-                if ["order"].contains(&kind.as_str()) { Ok(()) } else { Err("نوع سجل المطعم غير مسموح".into()) }
-            })?;
+            if kind != "order" {
+                validate_master_kind(&kind)?;
+            }
             json!(list_records(&conn, &kind, payload.get("branchId").and_then(Value::as_i64))?)
         }
         "save" => save_master(&mut conn, &payload)?,
